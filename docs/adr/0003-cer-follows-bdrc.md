@@ -1,0 +1,7 @@
+# CER follows BDRC's reference scorer, changed in place
+
+`cer` now computes CER exactly as BDRC's reference scorer does (`runs/compute_cer.py` in the Hugging Face dataset BDRC/tibetan-ocr-benchmark, also copied into buda-base/YigzinBench). For Tibetan, only the Prediction is normalized with botok. Both texts then lose all whitespace and the placeholder letters K O B I S, and repeated tsheg are folded into one. CER is the rapidfuzz Levenshtein distance over the Reference length, capped at 1.0 per item. Empty References are scored, not skipped, and a missing Prediction scores 1.0. Tibetan CER is computed on Unicode, so [0001](0001-tibetan-scored-on-wylie.md) now covers WER only. The batch result also carries BDRC's median and catastrophic share (items above 0.5).
+
+We chose this so that our OCR leaderboards agree with BDRC's published board: on all 79 runs published there, our per-page and per-run numbers equal the reference script's. Wylie CER counted one wrong stack as several edits and did not match any score that OCR teams publish.
+
+The change was made under the existing name `cer` rather than a new one. That is a deliberate exception to [0002](0002-scorer-names-are-immutable.md). The cost is that every stored CER score from an earlier package version is no longer comparable: any Challenge scored with `cer` before this release must re-score all its Submissions once the arena moves to this version.

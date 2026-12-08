@@ -24,7 +24,7 @@
 
 `buddhist-eval` scores a model's output against human ground truth. It is a small Python library: functions take in-memory data and return typed results. There is no CLI and no HTTP service.
 
-Scores stay comparable with the numbers teams already publish. Tibetan text is converted to Wylie before CER and WER, the same way the OpenPecha EvalAI leaderboard does. Span matching follows the quotation-detection evaluator: same tag only, inclusive character offsets, greedy one-to-one matching by IoU.
+Scores stay comparable with the numbers teams already publish. CER follows BDRC's reference scorer for the [Tibetan OCR benchmark](https://huggingface.co/datasets/BDRC/tibetan-ocr-benchmark), so it reproduces the BDRC leaderboard exactly. WER converts Tibetan to Wylie, the same way the OpenPecha EvalAI leaderboard does. Span matching follows the quotation-detection evaluator: same tag only, inclusive character offsets, greedy one-to-one matching by IoU.
 
 | Term | Meaning |
 | --- | --- |
@@ -33,9 +33,9 @@ Scores stay comparable with the numbers teams already publish. Tibetan text is c
 | Gold Span | A labelled character range from the ground truth. |
 | Predicted Span | A labelled character range from the model. |
 | Tag | The label on a span. A predicted span matches a gold span only when the tags are the same. |
-| Language | ISO 639-1 code. `"bo"` converts both texts to Wylie before scoring. |
+| Language | ISO 639-1 code. For `"bo"`, CER applies BDRC's Tibetan preparation and WER converts both texts to Wylie. |
 
-Domain terms are defined in [GLOSSARY.md](GLOSSARY.md). The Wylie decision is recorded in [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md).
+Domain terms are defined in [GLOSSARY.md](GLOSSARY.md). The CER decision is recorded in [docs/adr/0003-cer-follows-bdrc.md](docs/adr/0003-cer-follows-bdrc.md) and the WER one in [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md).
 
 ## Owner
 
@@ -44,7 +44,7 @@ Domain terms are defined in [GLOSSARY.md](GLOSSARY.md). The Wylie decision is re
 ## What it does
 
 - `score_cer` and `score_wer` score one Reference against one Prediction.
-- `score_cer_batch` and `score_wer_batch` score a mapping of item ids and return a per-item mean plus a corpus rate.
+- `score_cer_batch` and `score_wer_batch` score a mapping of item ids and return a per-item mean plus a corpus rate. CER also returns the median and the share of catastrophic items.
 - `score_spans` and `score_spans_batch` score Predicted Spans against Gold Spans and return precision, recall, and F1.
 - `score_toc` and `score_toc_batch` score extracted outline headings by position and depth.
 - `score_mcq` scores multiple-choice answers against an Answer Key and returns accuracy.
@@ -57,12 +57,12 @@ CER and WER are independent. Calling one never computes the other. Scores are un
 ## Who this is for
 
 - OCR and speech-to-text researchers who want one CER or WER call, including Tibetan.
-- Leaderboard maintainers who need the EvalAI mean, plus a length-weighted corpus rate and a per-item breakdown.
+- Leaderboard maintainers who need the BDRC CER or the EvalAI WER mean, plus a length-weighted corpus rate and a per-item breakdown.
 - Annotation researchers who want IoU-matched span F1 outside the quotation-detection training repo.
 
 ## Install
 
-Python 3.10 or later. Runtime dependencies are `jiwer` and `pyewts`.
+Python 3.10 or later. Runtime dependencies are `botok` and `rapidfuzz` (CER), and `jiwer` and `pyewts` (WER).
 
 ```bash
 pip install .
@@ -77,16 +77,42 @@ PYTHONPATH=src pytest
 
 ## Character and word error rate
 
-Both metrics use the same preparation and the same ratio. The unit changes.
+Both metrics divide edits by the Reference length. They prepare text differently.
 
 ```text
 rate = (substitutions + deletions + insertions) / reference_length
 reference_length = hits + substitutions + deletions
 ```
 
-CER counts characters. WER counts whitespace-separated words. For Tibetan, Wylie turns each tsek into a space, so a WER word is a syllable.
+CER counts characters, with BDRC's method. WER counts whitespace-separated words; for Tibetan, Wylie turns each tsek into a space, so a WER word is a syllable.
 
-### How CER and WER are calculated
+### How CER is calculated
+
+CER copies `runs/compute_cer.py` from the Hugging Face dataset [BDRC/tibetan-ocr-benchmark](https://huggingface.co/datasets/BDRC/tibetan-ocr-benchmark). On all 79 runs published there it gives the same score for every page and every run.
+
+```mermaid
+flowchart TD
+  pair["Reference and Prediction plus an ISO 639-1 language code"]
+  pair --> lang{"language is bo?"}
+  lang -->|no| strip["Strip leading and trailing whitespace on both texts"]
+  lang -->|yes| norm["Normalize the Prediction only with botok: spaces, Unicode, graphical variants"]
+  norm --> prep["Both texts: remove all whitespace, fold repeated tsheg into one, drop K O B I S"]
+  strip --> lev["Levenshtein edits with rapidfuzz: substitutions, deletions, insertions"]
+  prep --> lev
+  lev --> empty{"Reference empty after preparation?"}
+  empty -->|yes| zeroOne["rate is 0.0 if the Prediction is empty too, else 1.0"]
+  empty -->|no| rate["rate is edits over Reference length, capped at 1.0"]
+  zeroOne --> result["ErrorRateScore with rate, edit counts and Reference length"]
+  rate --> result
+```
+
+- The Reference is used as given: BDRC's ground truth is already normalized, so only the Prediction goes through botok.
+- `K O B I S` are placeholder letters in BDRC's transcriptions. They, all whitespace and repeated tsheg are dropped for `"bo"` only. Other languages are only stripped.
+- Each item's rate is capped at `1.0`, so one runaway Prediction cannot outweigh the rest of the batch. The edit counts are not capped.
+- An empty Reference is scored, not skipped: `0.0` against an empty Prediction, `1.0` against any text.
+- In a batch, a Reference id with no Prediction scores `1.0` and is listed in `missing_ids`. A Prediction id with no Reference is ignored and listed in `extra_ids`.
+
+### How WER is calculated
 
 ```mermaid
 flowchart TD
@@ -100,16 +126,13 @@ flowchart TD
   empty -->|yes| mode{"Single pair or batch item?"}
   mode -->|single pair| raiseEmpty["Raise EmptyInputError"]
   mode -->|batch item| skip["Skip the item and record its id"]
-  empty -->|no| unit{"Which function?"}
-  unit -->|score_cer| chars["Align characters with jiwer"]
-  unit -->|score_wer| words["Split on whitespace and align words with jiwer"]
-  chars --> counts["Count substitutions deletions insertions and hits"]
-  words --> counts
+  empty -->|no| words["Split on whitespace and align words with jiwer"]
+  words --> counts["Count substitutions deletions insertions and hits"]
   counts --> rate["rate equals S plus D plus I over reference length"]
   rate --> result["ErrorRateScore with rate edit counts and reference length"]
 ```
 
-An empty Prediction is scored. Every Reference unit is a deletion, so the rate is `1.0`. A Reference id with no Prediction is scored the same way. A Prediction id with no Reference is ignored and listed in `extra_ids`.
+An empty Prediction is scored. Every Reference word is a deletion, so the rate is `1.0`. A Reference id with no Prediction is scored the same way. A Prediction id with no Reference is ignored and listed in `extra_ids`.
 
 ### Single pair
 
@@ -120,15 +143,15 @@ cer = score_cer("བོད་ཡིག", "བོད་སྐད", language="bo")
 wer = score_wer("བོད་ཡིག", "བོད་སྐད", language="bo")
 ```
 
-`བོད་ཡིག` is Wylie `bod yig` and `བོད་སྐད` is `bod skad`. WER is one substitution out of two syllables, so `wer.rate` is `0.5`. `language="en"`, `"fr"`, or any code other than `"bo"` scores the stripped text with no Wylie conversion.
+CER compares the Unicode characters `བོད་ཡིག` and `བོད་སྐད`. For WER, `བོད་ཡིག` is Wylie `bod yig` and `བོད་སྐད` is `bod skad`: one substitution out of two syllables, so `wer.rate` is `0.5`. `language="en"`, `"fr"`, or any code other than `"bo"` scores the stripped text with no Tibetan preparation.
 
 `ErrorRateScore` fields:
 
 | Field | Meaning |
 | --- | --- |
-| `rate` | CER or WER, unrounded. |
+| `rate` | CER or WER, unrounded. CER is capped at `1.0`. |
 | `substitutions`, `deletions`, `insertions`, `hits` | Edit counts from the alignment. |
-| `reference_length` | Characters for CER, words for WER. |
+| `reference_length` | Characters for CER, words for WER, after preparation. |
 
 ### Batch
 
@@ -138,17 +161,23 @@ from buddhist_eval import score_cer_batch, score_wer_batch
 references = {"page-1": "abcd", "page-2": "ef gh"}
 predictions = {"page-1": "abxd", "page-3": "extra"}
 
-batch = score_cer_batch(references, predictions, language="en")
-# batch.mean    average of each scored item's rate
-# batch.corpus  total edits / total reference length
-# batch.items   ErrorRateScore per scored id
-# batch.skipped_ids  empty References
-# batch.extra_ids    predictions with no Reference ("page-3")
+cer = score_cer_batch(references, predictions, language="en")
+# cer.mean               average of each item's rate (the Headline Metric)
+# cer.median             median of the item rates
+# cer.catastrophic_rate  share of items with a rate above 0.5
+# cer.corpus             total edits / total Reference length
+# cer.items              ErrorRateScore per Reference id
+# cer.missing_ids        References with no Prediction ("page-2"), each scored 1.0
+# cer.extra_ids          Predictions with no Reference ("page-3")
+
+wer = score_wer_batch(references, predictions, language="en")
+# wer.mean, wer.corpus, wer.items, wer.extra_ids as above
+# wer.skipped_ids        empty References, left out of mean and corpus
 ```
 
-`mean` gives every scored item equal weight and matches the EvalAI leaderboard average. `corpus` weights long items by their Reference length: total substitutions, deletions, and insertions divided by total Reference length. `score_wer_batch` returns the same shape.
+`mean` gives every item equal weight. For CER it matches BDRC's `mean_cer`, and `median` and `catastrophic_rate` match `median_cer` and `catastrophic_pct / 100`; for WER it matches the EvalAI leaderboard average. `corpus` weights long items by their Reference length.
 
-An empty batch, or a batch whose every Reference is empty after preparation, raises `EmptyInputError`. A lone tsek (`"་"`) is empty for Tibetan because Wylie turns it into whitespace.
+An empty batch raises `EmptyInputError`. So does a CER batch whose every Reference is empty after preparation, and a WER batch with nothing left after skipping. A lone tsek (`"་"`) is empty for WER, because Wylie turns it into whitespace, but is one character for CER.
 
 ## Span IoU F1
 
@@ -318,15 +347,15 @@ Each `Scorer` has:
 
 | Name | Direction | Params (default) | Input | Reference | Prediction | Headline Metric | Details |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cer` | lower | `language` (`"bo"`) | ignored | string | string | `score_cer_batch` `mean` | `corpus`, per-item `items`, `skipped_ids`, `extra_ids` |
-| `wer` | lower | `language` (`"bo"`) | ignored | string | string | `score_wer_batch` `mean` | same as `cer` |
+| `cer` | lower | `language` (`"bo"`) | ignored | string | string | `score_cer_batch` `mean` | `median`, `catastrophic_rate`, `corpus`, per-item `items`, `missing_ids`, `extra_ids` |
+| `wer` | lower | `language` (`"bo"`) | ignored | string | string | `score_wer_batch` `mean` | `corpus`, per-item `items`, `skipped_ids`, `extra_ids` |
 | `span_f1` | higher | `iou_threshold` (`0.5`) | passage text | `[{start, end, tag}]` | `[{start, end, tag}]` | `score_spans_batch` `f1` | precision, recall, counts, `per_tag`, `extra_ids` |
 | `toc` | higher | `tolerance` (`3`) | passage text | `[{depth, start}]` | `[{depth, anchor}]` | `score_toc_batch` `mean` | per-passage `items`, `extra_ids` |
 | `mcq_accuracy` | higher | none | ignored | string (the correct choice) | string | `score_mcq` `accuracy` | `n_correct`, `n_total`, `items`, `missing_ids`, `extra_ids` |
 
 | Name | Display format | Public Summary |
 | --- | --- | --- |
-| `cer` | percent, 2 | `corpus` "Corpus CER" (percent, 2) |
+| `cer` | percent, 2 | `median` "Median CER", `catastrophic_rate` "Catastrophic pages (CER > 50%)", `corpus` "Corpus CER" (all percent, 2) |
 | `wer` | percent, 2 | `corpus` "Corpus WER" (percent, 2) |
 | `span_f1` | decimal, 3 | `precision`, `recall`, `mean_iou` (decimal, 3) |
 | `toc` | decimal, 3 | none: the details hold no other aggregate |
@@ -334,7 +363,7 @@ Each `Scorer` has:
 
 Per-item scores (`items`, the id lists, and `span_f1`'s `per_tag`, whose tags vary per challenge) are never part of a Public Summary. Show a score publicly only through `summarise`, so a new detail field stays private until a Scorer declares it.
 
-For CER and WER the Headline Metric is the per-item `mean`, which matches the EvalAI leaderboard; the length-weighted `corpus` rate is a detail. Span and heading offsets index into the Input's passage text. Each Scorer returns exactly the numbers of the batch function it wraps.
+For CER and WER the Headline Metric is the per-item `mean`, which matches BDRC's leaderboard for CER and the EvalAI leaderboard for WER; the length-weighted `corpus` rate is a detail. Span and heading offsets index into the Input's passage text. Each Scorer returns exactly the numbers of the batch function it wraps.
 
 ### JSONL files
 
@@ -382,7 +411,7 @@ An unregistered name raises `UnknownScorerError`. An unknown or invalid paramete
 
 ### Scorer names are immutable
 
-A released Scorer name always computes the same thing. A release that changes an existing Scorer's numbers is a breaking change; the new computation is registered under a new name such as `cer_v2`. Challenges record the package version for audit only. See [docs/adr/0002-scorer-names-are-immutable.md](docs/adr/0002-scorer-names-are-immutable.md).
+A released Scorer name always computes the same thing. A release that changes an existing Scorer's numbers is a breaking change; the new computation is registered under a new name such as `cer_v2`. Challenges record the package version for audit only. See [docs/adr/0002-scorer-names-are-immutable.md](docs/adr/0002-scorer-names-are-immutable.md). The one exception so far is `cer`, which was moved to BDRC's method in place; see [docs/adr/0003-cer-follows-bdrc.md](docs/adr/0003-cer-follows-bdrc.md).
 
 ## Errors
 
@@ -390,7 +419,7 @@ Every failure raises `BuddhistEvalError` or a subclass. Invalid input is never t
 
 | Exception | When |
 | --- | --- |
-| `EmptyInputError` | Empty Reference on a single pair, an empty batch, a batch with nothing left to score, or an empty or blank Answer Key entry. |
+| `EmptyInputError` | Empty Reference on a single WER pair, an empty batch, a batch with nothing left to score, or an empty or blank Answer Key entry. |
 | `MisalignedTextsError` | Gold and predicted document texts differ. |
 | `InvalidSpanError` | A span is negative, ends before it starts, or runs past the text. |
 | `InvalidHeadingError` | A Gold Heading has a depth below 1 or a start outside its text. |
@@ -417,7 +446,8 @@ Public entry points live in `buddhist_eval`. Metric logic is in `src/buddhist_ev
 ## Additional documentation
 
 - [GLOSSARY.md](GLOSSARY.md) — Reference, Prediction, Input, CER, WER, Span, Tag, Match, IoU Threshold, Scorer, Headline Metric, Direction, Public Summary.
-- [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md) — why Tibetan is scored on Wylie.
+- [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md) — why Tibetan WER is scored on Wylie.
+- [docs/adr/0003-cer-follows-bdrc.md](docs/adr/0003-cer-follows-bdrc.md) — why CER follows BDRC's reference scorer, changed in place.
 - [docs/adr/0002-scorer-names-are-immutable.md](docs/adr/0002-scorer-names-are-immutable.md) — why a changed computation gets a new Scorer name.
 - [docs/help.md](docs/help.md) — where to ask questions.
 

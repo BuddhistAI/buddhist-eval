@@ -1,0 +1,100 @@
+name: Bump version
+
+# When a pull request is merged into main, bump the package version, commit
+# "Bump buddhist-eval to X.Y.Z" to main and tag it vX.Y.Z, so the backend can
+# pin buddhist-eval @ git+https://github.com/BuddhistAI/buddhist-eval@vX.Y.Z.
+#
+# Pick the bump with a label on the pull request:
+#   release:major  breaking change
+#   release:minor  new Scorer or new public API
+#   release:none   no release (docs, CI, tests)
+#   (no label)     patch
+# A pull request that changes the version line in pyproject.toml itself is not
+# bumped again; its merge commit is tagged with the version it set.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+# One bump at a time, in merge order, so two merges never claim the same version.
+concurrency:
+  group: bump-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    if: >-
+      github.event.pull_request.merged == true &&
+      !contains(github.event.pull_request.labels.*.name, 'release:none')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Skip if the pull request set the version itself
+        id: manual
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --quiet origin "pull/${PR_NUMBER}/head:pr-head"
+          if git diff "${BASE_SHA}...pr-head" -- pyproject.toml | grep -qE '^\+version = '; then
+            echo "The pull request changed the version in pyproject.toml; not bumping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag the version the pull request set
+        if: steps.manual.outputs.skip == 'true'
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          version=$(git show "${MERGE_SHA}:pyproject.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+          if git rev-parse --quiet --verify "refs/tags/v${version}" >/dev/null; then
+            echo "Tag v${version} already exists; nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag --annotate "v${version}" "${MERGE_SHA}" --message "buddhist-eval ${version}"
+          git push origin "v${version}"
+          echo "Tagged buddhist-eval ${version} (v${version}) as set by the pull request" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Choose the bump
+        if: steps.manual.outputs.skip == 'false'
+        id: part
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          part=patch
+          if echo "$LABELS" | grep -q '"release:minor"'; then part=minor; fi
+          if echo "$LABELS" | grep -q '"release:major"'; then part=major; fi
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v6
+        if: steps.manual.outputs.skip == 'false'
+        with:
+          python-version: "3.12"
+
+      - name: Bump, commit and tag
+        if: steps.manual.outputs.skip == 'false'
+        env:
+          PART: ${{ steps.part.outputs.part }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          version=$(python .github/scripts/bump_version.py "$PART")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "Bump buddhist-eval to ${version}" --message "Automatic ${PART} bump after #${PR_NUMBER}."
+          git tag --annotate "v${version}" --message "buddhist-eval ${version}"
+          # Pushes made with GITHUB_TOKEN start no other workflows, so this
+          # commit does not trigger CI or this workflow again.
+          git push --atomic origin HEAD:main "v${version}"
+          echo "Released buddhist-eval ${version} (v${version})" >> "$GITHUB_STEP_SUMMARY"

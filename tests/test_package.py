@@ -1,5 +1,8 @@
 """Smoke tests for the public package foundation."""
 
+import re
+from pathlib import Path
+
 import buddhist_eval
 from buddhist_eval import (
     BuddhistEvalError,
@@ -11,9 +14,12 @@ from buddhist_eval import (
 )
 
 
-def test_package_version_is_0_3_0() -> None:
-    """buddhist_eval exposes version 0.3.0."""
-    assert buddhist_eval.__version__ == "0.3.0"
+def test_package_version_matches_pyproject() -> None:
+    """buddhist_eval.__version__ is the version declared in pyproject.toml."""
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    declared = re.search(r'^version = "([^"]+)"', pyproject.read_text(), re.M)
+    assert declared is not None
+    assert buddhist_eval.__version__ == declared.group(1)
 
 
 def test_error_classes_are_exported_and_share_base() -> None:

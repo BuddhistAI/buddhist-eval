@@ -1,6 +1,7 @@
 """buddhist-eval: CER, WER, Span IoU-F1, TOC and MCQ scoring for Buddhist text pipelines."""
 
 from buddhist_eval.core.error_rates import (
+    CerBatchScore,
     ErrorRateBatchScore,
     ErrorRateScore,
     score_cer,
@@ -64,6 +65,7 @@ __version__ = "0.3.0"
 
 __all__ = [
     "BuddhistEvalError",
+    "CerBatchScore",
     "Direction",
     "DisplayFormat",
     "DisplayStyle",
