@@ -2,7 +2,8 @@
 
 Each Scorer wraps a batch metric from ``buddhist_eval.core`` without changing
 its numbers. Scorer names are immutable: a changed computation is registered
-under a new name (see docs/adr/0002-scorer-names-are-immutable.md).
+under a new name (see docs/adr/0002-scorer-names-are-immutable.md). ``cer`` was
+changed in place once, to BDRC's method (docs/adr/0003-cer-follows-bdrc.md).
 """
 
 from __future__ import annotations
@@ -88,7 +89,17 @@ _IGNORED_INPUT_SCHEMA: dict[str, Any] = {
     "description": "Not read by this Scorer; any JSON value.",
 }
 
-_LANGUAGE = Parameter(
+_CER_LANGUAGE = Parameter(
+    name="language",
+    kind=str,
+    default="bo",
+    description=(
+        'ISO 639-1 code; "bo" applies BDRC\'s Tibetan preparation (botok '
+        "normalization, no whitespace, no K O B I S placeholders) before scoring."
+    ),
+)
+
+_WER_LANGUAGE = Parameter(
     name="language",
     kind=str,
     default="bo",
@@ -123,7 +134,11 @@ _COUNT = DisplayFormat(DisplayStyle.DECIMAL, 0)
 # span_f1's per_tag is an aggregate, but its tags differ per Challenge, so it
 # cannot be declared as fixed keys. toc's details hold no aggregate besides
 # the Headline Metric (mean), so its summary is empty.
-_CER_SUMMARY = (SummaryEntry("corpus", "Corpus CER", _PERCENT_2),)
+_CER_SUMMARY = (
+    SummaryEntry("median", "Median CER", _PERCENT_2),
+    SummaryEntry("catastrophic_rate", "Catastrophic pages (CER > 50%)", _PERCENT_2),
+    SummaryEntry("corpus", "Corpus CER", _PERCENT_2),
+)
 _WER_SUMMARY = (SummaryEntry("corpus", "Corpus WER", _PERCENT_2),)
 _SPAN_F1_SUMMARY = (
     SummaryEntry("precision", "Precision", _DECIMAL_3),
@@ -194,7 +209,7 @@ _SCORERS: tuple[Scorer, ...] = (
         name="cer",
         label="Character Error Rate (CER)",
         direction=Direction.LOWER_IS_BETTER,
-        parameters=(_LANGUAGE,),
+        parameters=(_CER_LANGUAGE,),
         input_schema=_IGNORED_INPUT_SCHEMA,
         reference_schema=_TEXT_SCHEMA,
         prediction_schema=_TEXT_SCHEMA,
@@ -210,7 +225,7 @@ _SCORERS: tuple[Scorer, ...] = (
         name="wer",
         label="Word Error Rate (WER)",
         direction=Direction.LOWER_IS_BETTER,
-        parameters=(_LANGUAGE,),
+        parameters=(_WER_LANGUAGE,),
         input_schema=_IGNORED_INPUT_SCHEMA,
         reference_schema=_TEXT_SCHEMA,
         prediction_schema=_TEXT_SCHEMA,

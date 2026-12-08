@@ -53,7 +53,18 @@ COUNT = {"style": "decimal", "decimals": 0}
 @pytest.mark.parametrize(
     ("name", "declared"),
     [
-        ("cer", [{"key": "corpus", "label": "Corpus CER", "format": PERCENT_2}]),
+        (
+            "cer",
+            [
+                {"key": "median", "label": "Median CER", "format": PERCENT_2},
+                {
+                    "key": "catastrophic_rate",
+                    "label": "Catastrophic pages (CER > 50%)",
+                    "format": PERCENT_2,
+                },
+                {"key": "corpus", "label": "Corpus CER", "format": PERCENT_2},
+            ],
+        ),
         ("wer", [{"key": "corpus", "label": "Corpus WER", "format": PERCENT_2}]),
         (
             "span_f1",
@@ -84,21 +95,33 @@ def test_public_summary_declaration_per_scorer(
     assert get_scorer(name).describe()["public_summary"] == declared
 
 
-def test_summarise_cer_returns_the_corpus_rate() -> None:
-    """Summarising a CER result keeps the corpus rate and drops per-item scores."""
+def test_summarise_cer_returns_its_aggregates() -> None:
+    """Summarising a CER result keeps median, catastrophic and corpus rates only."""
     cer = get_scorer("cer")
-    # "a": 1 substitution over 4 characters; "b": 5 deletions over 5.
+    # "a": 1 substitution over 4 characters; "b": no Prediction, 5 deletions.
     result = cer.score({}, {"a": "abcd", "b": "ef gh"}, {"a": "abxd"}, language="en")
 
     summary = cer.summarise(result.details)
 
     assert summary == [
         {
+            "key": "median",
+            "label": "Median CER",
+            "value": 0.625,
+            "format": PERCENT_2,
+        },
+        {
+            "key": "catastrophic_rate",
+            "label": "Catastrophic pages (CER > 50%)",
+            "value": 0.5,
+            "format": PERCENT_2,
+        },
+        {
             "key": "corpus",
             "label": "Corpus CER",
             "value": pytest.approx(6 / 9),
             "format": PERCENT_2,
-        }
+        },
     ]
 
 

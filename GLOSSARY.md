@@ -13,14 +13,17 @@ The text a model produced for the same item as a Reference.
 _Avoid_: Hypothesis, inference, output, submission
 
 **CER** (Character Error Rate):
-Character edits (substitutions + deletions + insertions) needed to turn the Prediction into the Reference, divided by the Reference's character count.
+Character edits (substitutions + deletions + insertions) needed to turn the Prediction into the Reference, divided by the Reference's character count and capped at 1.0 per item. Computed with BDRC's method: for Tibetan, on Unicode text with no whitespace.
+
+**Catastrophic item**:
+An item whose CER is above 0.5. The catastrophic rate is the share of such items in a batch.
 
 **WER** (Word Error Rate):
 The same ratio as CER, counted over words instead of characters. For Tibetan, a word is a syllable, because the tsek becomes the word boundary.
 _Avoid_: Syllable error rate (for Tibetan, it is the same thing; use WER)
 
 **Language**:
-The language of a Reference and Prediction pair, which decides how text is prepared before it is scored (for Tibetan, conversion to Wylie).
+The language of a Reference and Prediction pair, which decides how text is prepared before it is scored (for Tibetan, BDRC's normalization for CER and conversion to Wylie for WER).
 
 ## Span scoring
 
