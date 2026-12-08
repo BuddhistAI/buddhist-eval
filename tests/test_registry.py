@@ -35,7 +35,7 @@ def test_registry_lists_every_scorer_once() -> None:
     """Every metric is registered under a unique name, in a stable order."""
     names = [scorer.name for scorer in list_scorers()]
 
-    assert names == ["cer", "wer", "span_f1", "toc", "mcq_accuracy"]
+    assert names == ["cer", "wer", "span_f1", "toc", "mcq_accuracy", "gemba_da"]
 
 
 @pytest.mark.parametrize(
@@ -46,10 +46,11 @@ def test_registry_lists_every_scorer_once() -> None:
         ("span_f1", Direction.HIGHER_IS_BETTER),
         ("toc", Direction.HIGHER_IS_BETTER),
         ("mcq_accuracy", Direction.HIGHER_IS_BETTER),
+        ("gemba_da", Direction.HIGHER_IS_BETTER),
     ],
 )
 def test_direction_per_scorer(name: str, direction: Direction) -> None:
-    """Error rates rank ascending; F1, TOC and accuracy rank descending."""
+    """Error rates rank ascending; F1, TOC, accuracy and Judge Scores rank descending."""
     assert get_scorer(name).direction is direction
 
 
@@ -100,6 +101,14 @@ def test_describe_returns_copies() -> None:
         ("span_f1", {"iou_threshold": 0.5}),
         ("toc", {"tolerance": 3}),
         ("mcq_accuracy", {}),
+        (
+            "gemba_da",
+            {
+                "judge_model": "google/gemini-3.7-flash",
+                "source_language": "Tibetan",
+                "target_language": "English",
+            },
+        ),
     ],
 )
 def test_parameter_defaults(name: str, defaults: dict[str, object]) -> None:

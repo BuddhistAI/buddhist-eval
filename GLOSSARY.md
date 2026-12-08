@@ -1,6 +1,6 @@
 # Buddhist Eval
 
-Scores the output of AI models (OCR, speech-to-text, span annotation) against human-made ground truth, with first-class support for Tibetan.
+Scores the output of AI models (OCR, speech-to-text, span annotation, translation) against human-made ground truth, with first-class support for Tibetan.
 
 ## Text scoring
 
@@ -70,10 +70,20 @@ _Avoid_: Gold answers, labels
 **Accuracy**:
 The share of Answer Key questions whose predicted choice equals the correct choice, ignoring case and surrounding whitespace. A question with no prediction is wrong.
 
+## Translation scoring
+
+**Judge Model**:
+The LLM that grades a translation Prediction against its Input (the source text) and its Reference. It is a Scorer parameter, so it is fixed for every Prediction a Challenge scores.
+_Avoid_: Evaluator model, grader, LLM judge (for the model itself)
+
+**Judge Score**:
+The integer from 0 to 100 the Judge Model gives one Prediction. An empty Prediction gets 0 without being judged.
+_Avoid_: DA score, rating, quality score
+
 ## Registry
 
 **Input**:
-The item a model is run on, keyed by id. Span F1 and TOC Scorers read the passage text from it; the other Scorers ignore it.
+The item a model is run on, keyed by id. Span F1 and TOC Scorers read the passage text from it, and translation Scorers read the source text to be translated; the other Scorers ignore it.
 _Avoid_: Sample, example, test case
 
 **Scorer**:

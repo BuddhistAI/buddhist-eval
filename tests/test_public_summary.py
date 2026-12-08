@@ -25,6 +25,12 @@ REAL_BATCHES: dict[str, tuple[dict, dict, dict]] = {
         {"p": [{"depth": 1, "anchor": "abc"}], "zz": []},
     ),
     "mcq_accuracy": ({}, {"q1": "A", "q2": "C"}, {"q1": "a", "q9": "B"}),
+    # Blank and missing Predictions are scored without calling the judge.
+    "gemba_da": (
+        {"s1": "བཀྲ་ཤིས།", "s2": "ཆོས།"},
+        {"s1": "Good fortune.", "s2": "Dharma."},
+        {"s1": " ", "zz": "Extra."},
+    ),
 }
 
 
@@ -36,6 +42,7 @@ REAL_BATCHES: dict[str, tuple[dict, dict, dict]] = {
         ("span_f1", "decimal", 3),
         ("toc", "decimal", 3),
         ("mcq_accuracy", "percent", 1),
+        ("gemba_da", "decimal", 1),
     ],
 )
 def test_display_format_per_scorer(name: str, style: str, decimals: int) -> None:

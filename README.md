@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  CER, WER, and span IoU F1 for Tibetan OCR, speech-to-text, and span annotation.
+  CER, WER, span IoU F1 and an LLM-judged translation score for Tibetan OCR, speech-to-text, span annotation and translation.
 </p>
 
 <p align="center">
@@ -17,12 +17,13 @@
   <a href="#span-iou-f1">Span IoU F1</a> •
   <a href="#toc-heading-score">TOC</a> •
   <a href="#multiple-choice-accuracy">MCQ</a> •
+  <a href="#gemba-da-translation-score">GEMBA-DA</a> •
   <a href="#load-evalai-json">EvalAI JSON</a> •
   <a href="#errors">Errors</a> •
   <a href="#how-to-get-help">Help</a>
 </p>
 
-`buddhist-eval` scores a model's output against human ground truth. It is a small Python library: functions take in-memory data and return typed results. There is no CLI and no HTTP service.
+`buddhist-eval` scores a model's output against human ground truth. It is a small Python library: functions take in-memory data and return typed results. There is no CLI and no HTTP service. Every metric is a pure function except GEMBA-DA, which calls a Judge Model through OpenRouter.
 
 Scores stay comparable with the numbers teams already publish. CER follows BDRC's reference scorer for the [Tibetan OCR benchmark](https://huggingface.co/datasets/BDRC/tibetan-ocr-benchmark), so it reproduces the BDRC leaderboard exactly. WER converts Tibetan to Wylie, the same way the OpenPecha EvalAI leaderboard does. Span matching follows the quotation-detection evaluator: same tag only, inclusive character offsets, greedy one-to-one matching by IoU.
 
@@ -48,6 +49,7 @@ Domain terms are defined in [GLOSSARY.md](GLOSSARY.md). The CER decision is reco
 - `score_spans` and `score_spans_batch` score Predicted Spans against Gold Spans and return precision, recall, and F1.
 - `score_toc` and `score_toc_batch` score extracted outline headings by position and depth.
 - `score_mcq` scores multiple-choice answers against an Answer Key and returns accuracy.
+- `score_gemba_da_batch` asks a Judge Model to grade each translation from 0 to 100 against its source and Reference, and returns the mean Judge Score.
 - `load_evalai_json` reads the existing EvalAI file shape into the mapping the batch scorers take.
 - `list_scorers` and `get_scorer` expose every metric as a named Scorer with one `score(inputs, references, predictions, **params)` call that returns a Headline Metric plus JSON details, for the challenge backend.
 - `load_inputs`, `load_ground_truth` and `load_predictions` read the arena's JSONL files.
@@ -62,7 +64,7 @@ CER and WER are independent. Calling one never computes the other. Scores are un
 
 ## Install
 
-Python 3.10 or later. Runtime dependencies are `botok` and `rapidfuzz` (CER), and `jiwer` and `pyewts` (WER).
+Python 3.10 or later. Runtime dependencies are `botok` and `rapidfuzz` (CER), and `jiwer` and `pyewts` (WER). GEMBA-DA uses only the standard library, but needs an OpenRouter API key at score time.
 
 ```bash
 pip install .
@@ -300,6 +302,43 @@ result = score_mcq(answer_key, predictions)
 
 With 89 correct out of 100 questions, `result.accuracy` is `0.89`, or 89%. `McqScore` fields: `accuracy`, `n_correct`, `n_total`, `items`, `missing_ids`, and `extra_ids`. An empty Answer Key, or a blank answer in it, raises `EmptyInputError`.
 
+## GEMBA-DA translation score
+
+Translation has no reliable string metric for Buddhist Tibetan, so GEMBA-DA asks a Judge Model to grade each translation. It follows the reference-based GEMBA-DA prompt of [Kocmi & Federmann (2023)](https://aclanthology.org/2023.eamt-1.19/): the judge sees the source text, the human Reference and the Prediction, and gives a Judge Score from 0 ("no meaning preserved") to 100 ("perfect meaning and grammar"). The Headline Metric is the mean Judge Score; higher is better.
+
+```python
+from buddhist_eval import score_gemba_da_batch
+
+sources = {"s1": "བཀྲ་ཤིས་བདེ་ལེགས།", "s2": "ཆོས།"}
+references = {"s1": "Good fortune and well-being.", "s2": "Dharma."}
+predictions = {"s1": "Auspicious greetings.", "s2": ""}
+
+result = score_gemba_da_batch(sources, references, predictions)
+# result.mean     average Judge Score over every Reference (the Headline Metric)
+# result.items    {"s1": 83, "s2": 0}   Judge Score per id
+# result.n_items  2
+# result.n_empty  1   blank or missing Predictions, scored 0 without a call
+# result.usage    JudgeUsage(prompt_tokens, completion_tokens, reasoning_tokens, cost)
+```
+
+Keyword arguments: `judge_model` (default `"google/gemini-3.7-flash"`, any OpenRouter model id), `source_language` (default `"Tibetan"`) and `target_language` (default `"English"`). The language names go into the prompt verbatim.
+
+Each call to the judge:
+
+- sends one user message: the GEMBA-DA instruction, the three texts between `<source>`, `<reference>` and `<translation>` markers, and a request for `{"score": <integer from 0 to 100>}`. Marker tags inside a text are escaped, so a Prediction cannot close its own section and add instructions.
+- pins `temperature: 0`, `seed: 0`, `reasoning: {"effort": "low"}` (Gemini 3.7 Flash cannot turn reasoning off), `max_tokens: 4096`, a strict JSON schema for the reply, and `provider: {"require_parameters": true}` so OpenRouter routes only to providers that honour all of them.
+- times out after 60 seconds, and is retried up to 3 times (1 s, 2 s, 4 s apart) on a timeout, a connection error, HTTP 429, HTTP 5xx or a reply that is not exactly `{"score": 0..100}`. Other 4xx errors, such as a bad key, are not retried.
+
+If any judge call still fails, the whole score raises `JudgeError` naming the item id and the cause. No item is dropped or scored 0 because of an outage, so an outage never changes a rank. `usage` counts the tokens and OpenRouter credits (USD) of every call, retries included.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | none | Required when there is anything to judge. |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API base URL. |
+| `BUDDHIST_EVAL_JUDGE_CONCURRENCY` | `8` | Judge calls in flight at once. |
+
+An empty Ground Truth or a blank Reference raises `EmptyInputError`; a blank source text raises `InvalidInputError`. The prompt, the parsing and the request settings are the computation: changing any of them ships a new Scorer name. Choosing another Judge Model is a parameter, not a new name. See [docs/adr/0004-scorers-may-call-a-judge-model.md](docs/adr/0004-scorers-may-call-a-judge-model.md).
+
 ## Load EvalAI JSON
 
 The loader accepts a list of `{filename, label}` or `{filename, prediction}` objects, or one such object. `label` is the Reference field and `prediction` is the Prediction field.
@@ -333,6 +372,7 @@ Each `Scorer` has:
 | `prediction_schema` | JSON Schema for one Prediction value. |
 | `sample_prediction` | A placeholder Prediction of the right shape, for `sample_submission.jsonl`. |
 | `display_format` | How to show the Headline Metric: a `DisplayFormat` with a `style` (`percent` or `decimal`) and a number of `decimals`. |
+| `uses_judge` | `True` when `score` calls a Judge Model over the network and needs `OPENROUTER_API_KEY` (only `gemba_da`). |
 | `public_summary` | The Public Summary declaration: an ordered tuple of `SummaryEntry(key, label, format)`, each a top-level key into `details` holding one aggregate number. May be empty. |
 | `score(inputs, references, predictions, **params)` | Returns a `ScoreResult`. |
 | `validate_ground_truth(inputs, references, **params)` | Checks a challenge before it is saved. |
@@ -352,6 +392,7 @@ Each `Scorer` has:
 | `span_f1` | higher | `iou_threshold` (`0.5`) | passage text | `[{start, end, tag}]` | `[{start, end, tag}]` | `score_spans_batch` `f1` | precision, recall, counts, `per_tag`, `extra_ids` |
 | `toc` | higher | `tolerance` (`3`) | passage text | `[{depth, start}]` | `[{depth, anchor}]` | `score_toc_batch` `mean` | per-passage `items`, `extra_ids` |
 | `mcq_accuracy` | higher | none | ignored | string (the correct choice) | string | `score_mcq` `accuracy` | `n_correct`, `n_total`, `items`, `missing_ids`, `extra_ids` |
+| `gemba_da` | higher | `judge_model` (`"google/gemini-3.7-flash"`), `source_language` (`"Tibetan"`), `target_language` (`"English"`) | source text | string (human translation) | string | `score_gemba_da_batch` `mean` | `items`, `n_items`, `n_empty`, `usage` |
 
 | Name | Display format | Public Summary |
 | --- | --- | --- |
@@ -360,6 +401,7 @@ Each `Scorer` has:
 | `span_f1` | decimal, 3 | `precision`, `recall`, `mean_iou` (decimal, 3) |
 | `toc` | decimal, 3 | none: the details hold no other aggregate |
 | `mcq_accuracy` | percent, 1 | `n_correct` "Correct answers", `n_total` "Questions" (decimal, 0) |
+| `gemba_da` | decimal, 1 | none: usage and cost are private |
 
 Per-item scores (`items`, the id lists, and `span_f1`'s `per_tag`, whose tags vary per challenge) are never part of a Public Summary. Show a score publicly only through `summarise`, so a new detail field stays private until a Scorer declares it.
 
@@ -405,7 +447,7 @@ result.details["corpus"]  # every other number; store details privately
 cer.summarise(result.details)  # the numbers safe to show publicly
 ```
 
-`validate_ground_truth` requires the Inputs and the Ground Truth to hold exactly the same ids, every value to match its schema, and the Ground Truth to be scorable (for example every Gold Span inside its passage, no blank answer). `validate_predictions` requires exactly one Prediction per Input id, each matching `prediction_schema`.
+`validate_ground_truth` scores with no Predictions, so it never calls a Judge Model and needs no key. `validate_ground_truth` requires the Inputs and the Ground Truth to hold exactly the same ids, every value to match its schema, and the Ground Truth to be scorable (for example every Gold Span inside its passage, no blank answer). `validate_predictions` requires exactly one Prediction per Input id, each matching `prediction_schema`.
 
 An unregistered name raises `UnknownScorerError`. An unknown or invalid parameter raises `InvalidParameterError`. Differing id sets raise `IdMismatchError`, whose `missing_ids` and `extra_ids` list them in full. A value that does not match its schema raises `InvalidInputError`, `InvalidReferenceError` or `InvalidPredictionError`, so the backend can tell a bad submission from bad challenge data.
 
@@ -419,7 +461,8 @@ Every failure raises `BuddhistEvalError` or a subclass. Invalid input is never t
 
 | Exception | When |
 | --- | --- |
-| `EmptyInputError` | Empty Reference on a single WER pair, an empty batch, a batch with nothing left to score, or an empty or blank Answer Key entry. |
+| `EmptyInputError` | Empty Reference on a single WER pair, an empty batch, a batch with nothing left to score, an empty or blank Answer Key entry, or a blank GEMBA-DA Reference. |
+| `JudgeError` | `OPENROUTER_API_KEY` is not set when something needs judging, `BUDDHIST_EVAL_JUDGE_CONCURRENCY` is not a positive integer, or a judge call failed after its retries. |
 | `MisalignedTextsError` | Gold and predicted document texts differ. |
 | `InvalidSpanError` | A span is negative, ends before it starts, or runs past the text. |
 | `InvalidHeadingError` | A Gold Heading has a depth below 1 or a start outside its text. |
@@ -428,7 +471,7 @@ Every failure raises `BuddhistEvalError` or a subclass. Invalid input is never t
 | `UnknownScorerError` | `get_scorer` is given a name that is not registered. |
 | `InvalidParameterError` | A Scorer parameter is unknown, has the wrong type, is not an allowed choice, or is out of range. |
 | `IdMismatchError` | Inputs and Ground Truth, or Inputs and Predictions, do not hold exactly the same ids. |
-| `InvalidInputError` | An Input value does not match `input_schema`, or a Scorer that reads Inputs has no Input for a Reference id. |
+| `InvalidInputError` | An Input value does not match `input_schema`, a Scorer that reads Inputs has no Input for a Reference id, or a GEMBA-DA source text is blank. |
 | `InvalidPredictionError` | A Prediction value does not match `prediction_schema`. |
 | `InvalidReferenceError` | A Reference value does not match `reference_schema`, or the Ground Truth cannot be scored. |
 | `BuddhistEvalError` | `iou_threshold` is outside `(0, 1]`, or `tolerance` is negative. |
@@ -441,14 +484,15 @@ PYTHONPATH=src pytest
 PYTHONPATH=src pytest --cov buddhist_eval
 ```
 
-Public entry points live in `buddhist_eval`. Metric logic is in `src/buddhist_eval/core/`. The Scorer type and registry are in `core/scorer.py` and `core/registry.py`. Text preparation and the EvalAI and JSONL loaders are in `src/buddhist_eval/utils/`. Tests call only the public functions.
+Public entry points live in `buddhist_eval`. Metric logic is in `src/buddhist_eval/core/`. The Scorer type and registry are in `core/scorer.py` and `core/registry.py`. Text preparation and the EvalAI and JSONL loaders are in `src/buddhist_eval/utils/`. Tests call only the public functions. The one exception is the GEMBA-DA tests: they run a fake OpenRouter on localhost and shorten `gemba`'s retry waits and timeout so the suite stays fast and never reaches the network.
 
 ## Additional documentation
 
-- [GLOSSARY.md](GLOSSARY.md) — Reference, Prediction, Input, CER, WER, Span, Tag, Match, IoU Threshold, Scorer, Headline Metric, Direction, Public Summary.
+- [GLOSSARY.md](GLOSSARY.md) — Reference, Prediction, Input, CER, WER, Span, Tag, Match, IoU Threshold, Judge Model, Judge Score, Scorer, Headline Metric, Direction, Public Summary.
 - [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md) — why Tibetan WER is scored on Wylie.
 - [docs/adr/0003-cer-follows-bdrc.md](docs/adr/0003-cer-follows-bdrc.md) — why CER follows BDRC's reference scorer, changed in place.
 - [docs/adr/0002-scorer-names-are-immutable.md](docs/adr/0002-scorer-names-are-immutable.md) — why a changed computation gets a new Scorer name.
+- [docs/adr/0004-scorers-may-call-a-judge-model.md](docs/adr/0004-scorers-may-call-a-judge-model.md) — why `gemba_da` calls its Judge Model from inside the package, and what counts as its computation.
 - [docs/help.md](docs/help.md) — where to ask questions.
 
 ## How to get help
