@@ -49,6 +49,15 @@ class MalformedJsonlError(BuddhistEvalError):
     """Raised when an Inputs, Ground Truth or Predictions JSONL file cannot be read."""
 
 
+class JudgeError(BuddhistEvalError):
+    """Raised when a Judge Model cannot be called or cannot give a Judge Score.
+
+    Causes: ``OPENROUTER_API_KEY`` is not set, ``BUDDHIST_EVAL_JUDGE_CONCURRENCY``
+    is not a positive integer, a non-retryable HTTP error, or a call that still
+    fails or gives an unparseable reply after its retries.
+    """
+
+
 class IdMismatchError(BuddhistEvalError):
     """Raised when two id-keyed files do not hold exactly the same ids.
 

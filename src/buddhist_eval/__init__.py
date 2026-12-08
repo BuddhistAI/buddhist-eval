@@ -1,4 +1,4 @@
-"""buddhist-eval: CER, WER, Span IoU-F1, TOC and MCQ scoring for Buddhist text pipelines."""
+"""buddhist-eval: CER, WER, Span IoU-F1, TOC, MCQ and GEMBA-DA scoring for Buddhist text pipelines."""
 
 from buddhist_eval.core.error_rates import (
     CerBatchScore,
@@ -9,6 +9,7 @@ from buddhist_eval.core.error_rates import (
     score_wer,
     score_wer_batch,
 )
+from buddhist_eval.core.gemba import GembaDaBatchScore, JudgeUsage, score_gemba_da_batch
 from buddhist_eval.core.mcq import McqScore, score_mcq
 from buddhist_eval.core.registry import get_scorer, list_scorers
 from buddhist_eval.core.scorer import (
@@ -48,6 +49,7 @@ from buddhist_eval.errors import (
     InvalidPredictionError,
     InvalidReferenceError,
     InvalidSpanError,
+    JudgeError,
     MalformedEvalAIFileError,
     MalformedJsonlError,
     MisalignedTextsError,
@@ -73,6 +75,7 @@ __all__ = [
     "EmptyInputError",
     "ErrorRateBatchScore",
     "ErrorRateScore",
+    "GembaDaBatchScore",
     "Heading",
     "IdMismatchError",
     "InvalidHeadingError",
@@ -81,6 +84,8 @@ __all__ = [
     "InvalidPredictionError",
     "InvalidReferenceError",
     "InvalidSpanError",
+    "JudgeError",
+    "JudgeUsage",
     "MalformedEvalAIFileError",
     "MalformedJsonlError",
     "McqScore",
@@ -107,6 +112,7 @@ __all__ = [
     "load_predictions",
     "score_cer",
     "score_cer_batch",
+    "score_gemba_da_batch",
     "score_mcq",
     "score_spans",
     "score_spans_batch",

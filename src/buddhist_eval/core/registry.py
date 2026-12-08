@@ -12,6 +12,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from buddhist_eval.core.error_rates import score_cer_batch, score_wer_batch
+from buddhist_eval.core.gemba import (
+    DEFAULT_JUDGE_MODEL,
+    DEFAULT_SOURCE_LANGUAGE,
+    DEFAULT_TARGET_LANGUAGE,
+    score_gemba_da_batch,
+)
 from buddhist_eval.core.mcq import score_mcq
 from buddhist_eval.core.scorer import (
     Direction,
@@ -123,11 +129,38 @@ _TOLERANCE = Parameter(
     description="Maximum character distance between a located Anchor and a Gold Heading start.",
 )
 
+_TRANSLATION_SOURCE_INPUT_SCHEMA: dict[str, Any] = {
+    "type": "string",
+    "description": "Source text to translate.",
+}
+
+_JUDGE_MODEL = Parameter(
+    name="judge_model",
+    kind=str,
+    default=DEFAULT_JUDGE_MODEL,
+    description="OpenRouter model id of the Judge Model.",
+)
+
+_SOURCE_LANGUAGE = Parameter(
+    name="source_language",
+    kind=str,
+    default=DEFAULT_SOURCE_LANGUAGE,
+    description="Name of the source language, used verbatim in the judge prompt.",
+)
+
+_TARGET_LANGUAGE = Parameter(
+    name="target_language",
+    kind=str,
+    default=DEFAULT_TARGET_LANGUAGE,
+    description="Name of the target language, used verbatim in the judge prompt.",
+)
+
 _PERCENT_2 = DisplayFormat(DisplayStyle.PERCENT, 2)
 _DECIMAL_3 = DisplayFormat(DisplayStyle.DECIMAL, 3)
 # Accuracy reads naturally as a share of questions, so it is shown as a percent.
 _PERCENT_1 = DisplayFormat(DisplayStyle.PERCENT, 1)
 _COUNT = DisplayFormat(DisplayStyle.DECIMAL, 0)
+_DECIMAL_1 = DisplayFormat(DisplayStyle.DECIMAL, 1)
 
 # Public Summaries declare only top-level aggregate numbers from each metric's
 # details. Per-item results (items, skipped/missing/extra ids) stay private.
@@ -194,6 +227,20 @@ def _compute_toc(
         for item_id, headings in references.items()
     }
     batch = score_toc_batch(passages, dict(predictions), tolerance=params["tolerance"])
+    return batch.mean, batch
+
+
+def _compute_gemba_da(
+    inputs: Values, references: Values, predictions: Values, params: Values
+) -> tuple[float, Any]:
+    batch = score_gemba_da_batch(
+        dict(inputs),
+        dict(references),
+        dict(predictions),
+        judge_model=params["judge_model"],
+        source_language=params["source_language"],
+        target_language=params["target_language"],
+    )
     return batch.mean, batch
 
 
@@ -284,6 +331,23 @@ _SCORERS: tuple[Scorer, ...] = (
         compute=_compute_mcq,
         display_format=_PERCENT_1,
         public_summary=_MCQ_SUMMARY,
+    ),
+    Scorer(
+        name="gemba_da",
+        label="GEMBA-DA (LLM judge, 0–100)",
+        direction=Direction.HIGHER_IS_BETTER,
+        parameters=(_JUDGE_MODEL, _SOURCE_LANGUAGE, _TARGET_LANGUAGE),
+        input_schema=_TRANSLATION_SOURCE_INPUT_SCHEMA,
+        reference_schema=_TEXT_SCHEMA,
+        prediction_schema=_TEXT_SCHEMA,
+        sample_prediction="",
+        parse_input=parse_text,
+        parse_reference=parse_text,
+        parse_prediction=parse_text,
+        compute=_compute_gemba_da,
+        display_format=_DECIMAL_1,
+        public_summary=(),
+        uses_judge=True,
     ),
 )
 

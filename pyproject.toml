@@ -8,7 +8,7 @@ version = "0.3.1"
 authors = [
   { name="OpenPecha", email="dev@openpecha.org" },
 ]
-description = "CER, WER, Span IoU-F1 and TOC heading scoring for Tibetan OCR, speech-to-text, span annotation and outline extraction"
+description = "CER, WER, Span IoU-F1, TOC heading and GEMBA-DA translation scoring for Tibetan OCR, speech-to-text, span annotation, outline extraction and translation"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

@@ -185,7 +185,9 @@ class Scorer:
     ``input_schema``, ``reference_schema`` and ``prediction_schema`` are JSON
     Schemas for one value in the ``inputs``, ``references`` and ``predictions``
     mappings, each keyed by item id. A Scorer whose ``parse_input`` is
-    ``None`` ignores ``inputs``.
+    ``None`` ignores ``inputs``. A Scorer with ``uses_judge`` calls a Judge
+    Model over the network from ``score`` and needs ``OPENROUTER_API_KEY``
+    (docs/adr/0004-scorers-may-call-a-judge-model.md).
     """
 
     name: str
@@ -202,6 +204,7 @@ class Scorer:
     compute: Compute = field(repr=False, compare=False)
     display_format: DisplayFormat
     public_summary: tuple[SummaryEntry, ...]
+    uses_judge: bool = False
 
     @property
     def uses_inputs(self) -> bool:
@@ -342,8 +345,9 @@ class Scorer:
 
         Returns:
             The name, label, direction value, the Headline Metric's display
-            format, the Public Summary declaration, the four JSON Schemas and
-            the placeholder Prediction for ``sample_submission.jsonl``.
+            format, the Public Summary declaration, the four JSON Schemas,
+            the placeholder Prediction for ``sample_submission.jsonl`` and
+            whether ``score`` calls a Judge Model.
         """
         return {
             "name": self.name,
@@ -356,6 +360,7 @@ class Scorer:
             "reference_schema": deepcopy(dict(self.reference_schema)),
             "prediction_schema": deepcopy(dict(self.prediction_schema)),
             "sample_prediction": deepcopy(self.sample_prediction),
+            "uses_judge": self.uses_judge,
         }
 
     def summarise(self, details: Mapping[str, Any]) -> list[dict[str, Any]]:
