@@ -149,6 +149,6 @@ Every CER and WER function takes a required `language`. For Tibetan (`"bo"`), te
 ## Further Notes
 
 - Domain terms used here are defined in `GLOSSARY.md`. The Wylie decision is recorded in `docs/adr/0001-tibetan-scored-on-wylie.md`.
-- References: `WeBuddhist/openpecha_evalai_backend` (`Evaluation/evaluation.py`) for CER and WER; `WeBuddhist/Tibetan-quotation-detection` (`script/eval_quotation_v3.py` and `src/layer_detection/v2_metrics.py`) for span matching and precision, recall and F1.
+- References: `BuddhistAI/arena_backend` (`Evaluation/evaluation.py`) for CER and WER; `WeBuddhist/Tibetan-quotation-detection` (`script/eval_quotation_v3.py` and `src/layer_detection/v2_metrics.py`) for span matching and precision, recall and F1.
 - Mean CER will differ from the current leaderboard on submissions that contain empty Predictions or missing items, because those are now penalised instead of skipped. That change is intended (user stories 10 and 12) and should be announced when the leaderboard switches over.
 - An empty Reference in a single-pair call raises an error, while in a batch it is skipped and listed. The difference is deliberate: a batch should not fail because of one bad ground-truth item.

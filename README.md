@@ -1,6 +1,6 @@
 <h1 align="center">
   <br>
-  <a href="https://openpecha.org"><img src="https://avatars.githubusercontent.com/u/82142807?s=400&u=19e108a15566f3a1449bafb03b8dd706a72aebcd&v=4" alt="OpenPecha" width="150"></a>
+  <a href="https://github.com/BuddhistAI"><img src=".github/logo.png" alt="BuddhistAI" width="150"></a>
   <br>
   buddhist-eval
 </h1>
@@ -25,7 +25,7 @@
 
 `buddhist-eval` scores a model's output against human ground truth. It is a small Python library: functions take in-memory data and return typed results. There is no CLI and no HTTP service. Every metric is a pure function except GEMBA-DA, which calls a Judge Model through OpenRouter.
 
-Scores stay comparable with the numbers teams already publish. CER follows BDRC's reference scorer for the [Tibetan OCR benchmark](https://huggingface.co/datasets/BDRC/tibetan-ocr-benchmark), so it reproduces the BDRC leaderboard exactly. WER converts Tibetan to Wylie, the same way the OpenPecha EvalAI leaderboard does. Span matching follows the quotation-detection evaluator: same tag only, inclusive character offsets, greedy one-to-one matching by IoU.
+Scores stay comparable with the numbers teams already publish. CER follows BDRC's reference scorer for the [Tibetan OCR benchmark](https://huggingface.co/datasets/BDRC/tibetan-ocr-benchmark), so it reproduces the BDRC leaderboard exactly. WER converts Tibetan to Wylie, the same way the BuddhistAI leaderboard does. Span matching follows the quotation-detection evaluator: same tag only, inclusive character offsets, greedy one-to-one matching by IoU.
 
 | Term | Meaning |
 | --- | --- |
@@ -38,9 +38,7 @@ Scores stay comparable with the numbers teams already publish. CER follows BDRC'
 
 Domain terms are defined in [GLOSSARY.md](GLOSSARY.md). The CER decision is recorded in [docs/adr/0003-cer-follows-bdrc.md](docs/adr/0003-cer-follows-bdrc.md) and the WER one in [docs/adr/0001-tibetan-scored-on-wylie.md](docs/adr/0001-tibetan-scored-on-wylie.md).
 
-## Owner
 
-- [OpenPecha](https://github.com/OpenPecha) (`dev@openpecha.org`)
 
 ## What it does
 
